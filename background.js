@@ -16,7 +16,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 async function captureActiveTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const browserWindow = await chrome.windows.getLastFocused({
+    populate: true,
+    windowTypes: ["normal"],
+  });
+  const tab = browserWindow?.tabs?.find((candidate) => candidate.active);
   if (!tab?.id || tab.windowId === undefined) {
     throw new Error("No active tab is available to capture.");
   }
