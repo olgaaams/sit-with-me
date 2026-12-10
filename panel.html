@@ -3,8 +3,33 @@
   <head>
     <meta charset="utf-8">
     <title>Sit-With-Me</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 12px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      #error {
+        color: #a40000;
+      }
+
+      #screenshot {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin-top: 12px;
+      }
+    </style>
   </head>
   <body>
     <p>Sit-With-Me is here</p>
+    <button id="capture" type="button">Capture screen</button>
+    <p id="error" hidden></p>
+    <img id="screenshot" alt="Screenshot of the active tab" hidden>
+    <script src="panel.js"></script>
   </body>
 </html>
