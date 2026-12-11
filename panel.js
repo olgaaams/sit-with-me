@@ -11,6 +11,7 @@ const analyzeButton = document.getElementById("analyze");
 const watchButton = document.getElementById("watch");
 const muteButton = document.getElementById("mute");
 const testVoiceButton = document.getElementById("test-voice");
+const allowMicButton = document.getElementById("allow-mic");
 const talkButton = document.getElementById("talk");
 const transcriptEl = document.getElementById("transcript");
 const mockState = document.getElementById("mock-state");
@@ -89,6 +90,10 @@ window.addEventListener("pagehide", () => {
   talkSession += 1;
   stopRecognition();
   stopWatching();
+});
+
+allowMicButton.addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("mic-permission.html") });
 });
 
 talkButton.addEventListener("pointerdown", (event) => {
@@ -459,7 +464,7 @@ async function startTalking() {
     const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
     showError(
       denied
-        ? "Microphone access was denied. Allow the microphone to use Talk to me."
+        ? "Microphone access was denied. Click Allow microphone, approve it in the new tab, then try Talk to me again."
         : "Could not access the microphone.",
     );
     return;
@@ -488,7 +493,7 @@ async function startTalking() {
     talkSession += 1;
     resetTalkButton();
     if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-      showError("Microphone access was denied. Allow the microphone to use Talk to me.");
+      showError("Microphone access was denied. Click Allow microphone, approve it in the new tab, then try Talk to me again.");
       return;
     }
     showError(`Speech recognition failed: ${event.error}.`);
