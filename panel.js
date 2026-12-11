@@ -1,10 +1,9 @@
 import { analyzeScreen, setMockState } from "./model.js";
 
 const WATCH_INTERVAL_MS = 4000;
+const ANALYZE_INTERVAL_MS = 5000;
 const COMPARE_SIZE = 64;
 const UNCHANGED_DIFFERENCE_THRESHOLD = 12;
-const UNCHANGED_ANALYZE_AFTER_SECONDS = 20;
-const UNCHANGED_ANALYZE_UNTIL_SECONDS = 25;
 const HISTORY_LIMIT = 5;
 
 const captureButton = document.getElementById("capture");
@@ -24,10 +23,11 @@ let watching = false;
 let watchGeneration = 0;
 let watchTimer = null;
 let statusTimer = null;
+let analyzeTimer = null;
 let wakeWatch = null;
 let previousFrame = null;
 let lastChangeTime = 0;
-let analyzedThisStillPeriod = false;
+let latestDataUrl = null;
 let currentState = "";
 let lastMessage = "";
 let lastSpokenMessage = "";
@@ -58,10 +58,9 @@ analyzeButton.addEventListener("click", async () => {
   analyzeButton.disabled = true;
 
   try {
-    setMockState(mockState.value);
     const dataUrl = await captureScreen();
     showScreenshot(dataUrl);
-    const analysis = await analyzeScreen(dataUrl, history.slice());
+    const analysis = await analyzeScreen(dataUrl, history.slice(), secondsSinceChange());
     applyAnalysis(analysis);
   } catch (error) {
     hideScreenshot();
@@ -111,7 +110,8 @@ function beginWatching() {
 async function watchLoop(generation) {
   previousFrame = null;
   lastChangeTime = 0;
-  analyzedThisStillPeriod = false;
+  latestDataUrl = null;
+  lastSpokenMessage = "";
   startStatusTimer();
   updateWatchStatus();
 
@@ -150,12 +150,12 @@ function stopWatching() {
 }
 
 async function watchTick() {
-  setMockState(mockState.value);
   const dataUrl = await captureScreen();
   if (!watching) {
     return;
   }
 
+  latestDataUrl = dataUrl;
   showScreenshot(dataUrl);
   errorEl.hidden = true;
   errorEl.textContent = "";
@@ -169,26 +169,44 @@ async function watchTick() {
   previousFrame = frame;
   if (changed) {
     lastChangeTime = Date.now();
-    analyzedThisStillPeriod = false;
-  }
-
-  const secondsUnchanged = secondsSinceChange();
-  const stillLongEnough =
-    secondsUnchanged >= UNCHANGED_ANALYZE_AFTER_SECONDS &&
-    secondsUnchanged <= UNCHANGED_ANALYZE_UNTIL_SECONDS &&
-    !analyzedThisStillPeriod;
-  if (changed || stillLongEnough) {
-    const analysis = await analyzeScreen(dataUrl, history.slice());
-    if (!watching) {
-      return;
-    }
-    applyAnalysis(analysis);
-    if (stillLongEnough) {
-      analyzedThisStillPeriod = true;
-    }
+    lastSpokenMessage = "";
+    restartAnalyzeTimer();
+    await runAnalysis();
   }
 
   updateWatchStatus();
+}
+
+async function runAnalysis() {
+  if (!watching || !latestDataUrl || !lastChangeTime) {
+    return;
+  }
+
+  const changeTime = lastChangeTime;
+  const secondsUnchanged = secondsSinceChange();
+  const analysis = await analyzeScreen(latestDataUrl, history.slice(), secondsUnchanged);
+  if (!watching || lastChangeTime !== changeTime) {
+    return;
+  }
+  applyAnalysis(analysis);
+}
+
+function restartAnalyzeTimer() {
+  clearAnalyzeTimer();
+  analyzeTimer = setInterval(() => {
+    runAnalysis().catch((error) => {
+      if (watching) {
+        showError(error instanceof Error ? error.message : "Could not analyze the screen.");
+      }
+    });
+  }, ANALYZE_INTERVAL_MS);
+}
+
+function clearAnalyzeTimer() {
+  if (analyzeTimer !== null) {
+    clearInterval(analyzeTimer);
+    analyzeTimer = null;
+  }
 }
 
 function applyAnalysis(analysis) {
@@ -241,6 +259,7 @@ function clearStatusTimer() {
 
 function clearWatchTimers() {
   clearStatusTimer();
+  clearAnalyzeTimer();
   if (watchTimer !== null) {
     clearTimeout(watchTimer);
     watchTimer = null;
