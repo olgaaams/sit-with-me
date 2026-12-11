@@ -10,6 +10,7 @@ const HISTORY_LIMIT = 5;
 const captureButton = document.getElementById("capture");
 const analyzeButton = document.getElementById("analyze");
 const watchButton = document.getElementById("watch");
+const muteButton = document.getElementById("mute");
 const mockState = document.getElementById("mock-state");
 const errorEl = document.getElementById("error");
 const stateEl = document.getElementById("state");
@@ -28,6 +29,8 @@ let lastChangeTime = 0;
 let analyzedThisStillPeriod = false;
 let currentState = "";
 let lastMessage = "";
+let lastSpokenMessage = "";
+let muted = false;
 
 setMockState(mockState.value);
 mockState.addEventListener("change", () => {
@@ -76,6 +79,21 @@ watchButton.addEventListener("click", () => {
 });
 
 window.addEventListener("pagehide", stopWatching);
+
+muteButton.addEventListener("click", () => {
+  muted = !muted;
+  muteButton.setAttribute("aria-pressed", String(muted));
+  muteButton.textContent = muted ? "Unmute" : "Mute";
+  if (muted && "speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
+});
+
+if ("speechSynthesis" in window) {
+  speechSynthesis.addEventListener("voiceschanged", () => {
+    speechSynthesis.getVoices();
+  });
+}
 
 function beginWatching() {
   watchGeneration += 1;
@@ -325,7 +343,10 @@ function showError(message) {
 }
 
 function speakIfNeeded(analysis) {
-  if (!analysis.should_speak || !analysis.message) {
+  if (muted || !analysis.should_speak || !analysis.message) {
+    return;
+  }
+  if (analysis.message === lastSpokenMessage) {
     return;
   }
   if (!("speechSynthesis" in window) || speechSynthesis.speaking || speechSynthesis.pending) {
@@ -333,7 +354,19 @@ function speakIfNeeded(analysis) {
   }
 
   const utterance = new SpeechSynthesisUtterance(analysis.message);
-  utterance.rate = 0.85;
-  utterance.pitch = 1.3;
+  utterance.rate = 0.9;
+  utterance.pitch = 1.2;
+  const voice = englishVoice();
+  if (voice) {
+    utterance.voice = voice;
+  }
+  lastSpokenMessage = analysis.message;
   speechSynthesis.speak(utterance);
+}
+
+function englishVoice() {
+  if (!("speechSynthesis" in window)) {
+    return null;
+  }
+  return speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith("en")) || null;
 }
