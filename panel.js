@@ -11,6 +11,7 @@ const captureButton = document.getElementById("capture");
 const analyzeButton = document.getElementById("analyze");
 const watchButton = document.getElementById("watch");
 const muteButton = document.getElementById("mute");
+const testVoiceButton = document.getElementById("test-voice");
 const mockState = document.getElementById("mock-state");
 const errorEl = document.getElementById("error");
 const stateEl = document.getElementById("state");
@@ -79,6 +80,10 @@ watchButton.addEventListener("click", () => {
 });
 
 window.addEventListener("pagehide", stopWatching);
+
+testVoiceButton.addEventListener("click", () => {
+  speechSynthesis.speak(new SpeechSynthesisUtterance("Hello, I am here to help"));
+});
 
 muteButton.addEventListener("click", () => {
   muted = !muted;
