@@ -4,6 +4,7 @@ const WATCH_INTERVAL_MS = 4000;
 const COMPARE_SIZE = 64;
 const UNCHANGED_DIFFERENCE_THRESHOLD = 12;
 const UNCHANGED_ANALYZE_AFTER_SECONDS = 20;
+const UNCHANGED_ANALYZE_UNTIL_SECONDS = 25;
 const HISTORY_LIMIT = 5;
 
 const captureButton = document.getElementById("capture");
@@ -19,10 +20,11 @@ const screenshot = document.getElementById("screenshot");
 const history = [];
 let watching = false;
 let watchGeneration = 0;
+let watchTimer = null;
+let statusTimer = null;
 let wakeWatch = null;
 let previousFrame = null;
-let lastChangeAt = 0;
-let unchangedSeconds = 0;
+let lastChangeTime = 0;
 let analyzedThisStillPeriod = false;
 let currentState = "";
 let lastMessage = "";
@@ -85,9 +87,9 @@ function beginWatching() {
 
 async function watchLoop(generation) {
   previousFrame = null;
-  lastChangeAt = Date.now();
-  unchangedSeconds = 0;
+  lastChangeTime = 0;
   analyzedThisStillPeriod = false;
+  startStatusTimer();
   updateWatchStatus();
 
   try {
@@ -112,6 +114,7 @@ async function watchLoop(generation) {
     if (generation === watchGeneration) {
       watching = false;
       watchButton.setAttribute("aria-pressed", "false");
+      clearWatchTimers();
     }
   }
 }
@@ -120,9 +123,7 @@ function stopWatching() {
   watching = false;
   watchGeneration += 1;
   watchButton.setAttribute("aria-pressed", "false");
-  if (wakeWatch) {
-    wakeWatch();
-  }
+  clearWatchTimers();
 }
 
 async function watchTick() {
@@ -144,12 +145,15 @@ async function watchTick() {
   const changed = !previousFrame || differenceScore(previousFrame, frame) >= UNCHANGED_DIFFERENCE_THRESHOLD;
   previousFrame = frame;
   if (changed) {
-    lastChangeAt = Date.now();
+    lastChangeTime = Date.now();
     analyzedThisStillPeriod = false;
   }
-  unchangedSeconds = Math.floor((Date.now() - lastChangeAt) / 1000);
 
-  const stillLongEnough = unchangedSeconds >= UNCHANGED_ANALYZE_AFTER_SECONDS && !analyzedThisStillPeriod;
+  const secondsUnchanged = secondsSinceChange();
+  const stillLongEnough =
+    secondsUnchanged >= UNCHANGED_ANALYZE_AFTER_SECONDS &&
+    secondsUnchanged <= UNCHANGED_ANALYZE_UNTIL_SECONDS &&
+    !analyzedThisStillPeriod;
   if (changed || stillLongEnough) {
     const analysis = await analyzeScreen(dataUrl, history.slice());
     if (!watching) {
@@ -186,11 +190,43 @@ function applyAnalysis(analysis) {
   }
 }
 
+function secondsSinceChange() {
+  if (!lastChangeTime) {
+    return 0;
+  }
+  return Math.floor((Date.now() - lastChangeTime) / 1000);
+}
+
 function updateWatchStatus() {
   const stateText = currentState || "—";
   const messageText = lastMessage || "—";
-  watchStatus.textContent = `${unchangedSeconds}s since last change. State: ${stateText}. Last message: ${messageText}`;
+  watchStatus.textContent = `${secondsSinceChange()}s since last change. State: ${stateText}. Last message: ${messageText}`;
   watchStatus.hidden = false;
+}
+
+function startStatusTimer() {
+  clearStatusTimer();
+  statusTimer = setInterval(updateWatchStatus, 1000);
+}
+
+function clearStatusTimer() {
+  if (statusTimer !== null) {
+    clearInterval(statusTimer);
+    statusTimer = null;
+  }
+}
+
+function clearWatchTimers() {
+  clearStatusTimer();
+  if (watchTimer !== null) {
+    clearTimeout(watchTimer);
+    watchTimer = null;
+  }
+  if (wakeWatch) {
+    const wake = wakeWatch;
+    wakeWatch = null;
+    wake();
+  }
 }
 
 async function grayscaleFrame(dataUrl) {
@@ -229,12 +265,16 @@ function loadImage(dataUrl) {
 
 function sleep(ms) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    watchTimer = setTimeout(() => {
+      watchTimer = null;
       wakeWatch = null;
       resolve();
     }, ms);
     wakeWatch = () => {
-      clearTimeout(timer);
+      if (watchTimer !== null) {
+        clearTimeout(watchTimer);
+        watchTimer = null;
+      }
       wakeWatch = null;
       resolve();
     };
