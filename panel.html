@@ -40,7 +40,8 @@
         word-break: break-word;
       }
 
-      #watch-status {
+      #watch-status,
+      #transcript {
         font-size: 0.9rem;
         margin-top: 12px;
       }
@@ -68,6 +69,8 @@
     <button id="watch" type="button" aria-pressed="false">Start / Stop watching</button>
     <button id="mute" type="button" aria-pressed="false">Mute</button>
     <button id="test-voice" type="button">Test voice</button>
+    <button id="talk" type="button" aria-pressed="false">Talk to me</button>
+    <p id="transcript" hidden></p>
     <p id="watch-status" hidden></p>
     <p id="error" hidden></p>
     <p id="state" hidden></p>

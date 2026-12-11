@@ -52,10 +52,11 @@ export function setMockState(state) {
   mockOverride = state;
 }
 
-export function analyzeScreen(screenshotDataUrl, history, secondsUnchanged = 0) {
+export function analyzeScreen(screenshotDataUrl, history, secondsUnchanged = 0, fields = {}) {
+  const question = typeof fields.question === "string" ? fields.question.trim() : "";
   const result = USE_MOCK
-    ? mockResult(secondsUnchanged)
-    : callRealModel(screenshotDataUrl, history, secondsUnchanged);
+    ? mockResult(secondsUnchanged, question)
+    : callRealModel(screenshotDataUrl, history, secondsUnchanged, question);
 
   return Promise.resolve(result).then((value) => {
     console.log("secondsUnchanged", secondsUnchanged);
@@ -65,7 +66,15 @@ export function analyzeScreen(screenshotDataUrl, history, secondsUnchanged = 0) 
   });
 }
 
-function mockResult(secondsUnchanged) {
+function mockResult(secondsUnchanged, question) {
+  if (question) {
+    return {
+      state: "progressing",
+      should_speak: true,
+      message: "Good question! Let's look at it together.",
+      note_for_parent: `The child asked: ${question}`,
+    };
+  }
   if (mockOverride) {
     return { ...MOCK_RESULTS[mockOverride] };
   }
@@ -78,6 +87,6 @@ function mockResult(secondsUnchanged) {
   return { ...MOCK_RESULTS.progressing };
 }
 
-function callRealModel(screenshotDataUrl, history, secondsUnchanged) {
+function callRealModel(screenshotDataUrl, history, secondsUnchanged, question) {
   // Gemini call will go here.
 }

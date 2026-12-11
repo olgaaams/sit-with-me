@@ -11,6 +11,8 @@ const analyzeButton = document.getElementById("analyze");
 const watchButton = document.getElementById("watch");
 const muteButton = document.getElementById("mute");
 const testVoiceButton = document.getElementById("test-voice");
+const talkButton = document.getElementById("talk");
+const transcriptEl = document.getElementById("transcript");
 const mockState = document.getElementById("mock-state");
 const errorEl = document.getElementById("error");
 const stateEl = document.getElementById("state");
@@ -32,6 +34,11 @@ let currentState = "";
 let lastMessage = "";
 let lastSpokenMessage = "";
 let muted = false;
+let recognition = null;
+let listening = false;
+let releasedEarly = false;
+let heardText = "";
+let talkSession = 0;
 
 setMockState(mockState.value);
 mockState.addEventListener("change", () => {
@@ -78,7 +85,33 @@ watchButton.addEventListener("click", () => {
   beginWatching();
 });
 
-window.addEventListener("pagehide", stopWatching);
+window.addEventListener("pagehide", () => {
+  talkSession += 1;
+  stopRecognition();
+  stopWatching();
+});
+
+talkButton.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) {
+    return;
+  }
+  event.preventDefault();
+  talkButton.setPointerCapture(event.pointerId);
+  if (listening && recognition) {
+    stopTalking();
+    return;
+  }
+  startTalking();
+});
+
+talkButton.addEventListener("pointerup", () => {
+  if (!recognition) {
+    releasedEarly = true;
+    return;
+  }
+  stopTalking();
+});
+talkButton.addEventListener("pointercancel", stopTalking);
 
 testVoiceButton.addEventListener("click", () => {
   speechSynthesis.speak(new SpeechSynthesisUtterance("Hello, I am here to help"));
@@ -364,6 +397,145 @@ function clearStatus() {
 function showError(message) {
   errorEl.textContent = message;
   errorEl.hidden = false;
+}
+
+function showTranscript(text) {
+  transcriptEl.textContent = text;
+  transcriptEl.hidden = text.length === 0;
+}
+
+function resetTalkButton() {
+  listening = false;
+  talkButton.setAttribute("aria-pressed", "false");
+  talkButton.textContent = "Talk to me";
+}
+
+function stopTalking() {
+  listening = false;
+  resetTalkButton();
+  stopRecognition();
+}
+
+function stopRecognition() {
+  if (!recognition) {
+    return;
+  }
+  const current = recognition;
+  recognition = null;
+  try {
+    current.stop();
+  } catch {
+    // Recognition was already stopped.
+  }
+}
+
+async function startTalking() {
+  if (listening) {
+    return;
+  }
+
+  const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognitionApi || !navigator.mediaDevices?.getUserMedia) {
+    showError("Speech recognition is not supported in this browser.");
+    return;
+  }
+
+  clearStatus();
+  talkSession += 1;
+  const session = talkSession;
+  listening = true;
+  heardText = "";
+  talkButton.setAttribute("aria-pressed", "true");
+  talkButton.textContent = "Listening…";
+
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    if (session !== talkSession) {
+      return;
+    }
+    resetTalkButton();
+    const denied = error && (error.name === "NotAllowedError" || error.name === "PermissionDeniedError");
+    showError(
+      denied
+        ? "Microphone access was denied. Allow the microphone to use Talk to me."
+        : "Could not access the microphone.",
+    );
+    return;
+  }
+
+  stream.getTracks().forEach((track) => track.stop());
+  if (!listening || session !== talkSession) {
+    return;
+  }
+  releasedEarly = false;
+
+  recognition = new SpeechRecognitionApi();
+  recognition.lang = "en-US";
+  recognition.interimResults = true;
+  recognition.continuous = true;
+
+  recognition.onresult = (event) => {
+    heardText = transcriptFrom(event);
+    showTranscript(heardText);
+  };
+
+  recognition.onerror = (event) => {
+    if (session !== talkSession || event.error === "aborted" || event.error === "no-speech") {
+      return;
+    }
+    talkSession += 1;
+    resetTalkButton();
+    if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+      showError("Microphone access was denied. Allow the microphone to use Talk to me.");
+      return;
+    }
+    showError(`Speech recognition failed: ${event.error}.`);
+  };
+
+  recognition.onend = () => {
+    if (session !== talkSession) {
+      return;
+    }
+    const question = heardText.trim();
+    resetTalkButton();
+    if (!question) {
+      showError("I didn't hear anything. Hold Talk to me and try again.");
+      return;
+    }
+    askQuestion(question);
+  };
+
+  try {
+    recognition.start();
+  } catch {
+    if (session === talkSession) {
+      resetTalkButton();
+      showError("Speech recognition could not start.");
+    }
+  }
+}
+
+function transcriptFrom(event) {
+  let text = "";
+  for (let index = 0; index < event.results.length; index += 1) {
+    text += event.results[index][0].transcript;
+  }
+  return text.trim();
+}
+
+async function askQuestion(question) {
+  try {
+    const dataUrl = await captureScreen();
+    latestDataUrl = dataUrl;
+    showScreenshot(dataUrl);
+    showTranscript(question);
+    const analysis = await analyzeScreen(dataUrl, history.slice(), secondsSinceChange(), { question });
+    applyAnalysis(analysis);
+  } catch (error) {
+    showError(error instanceof Error ? error.message : "Could not answer the question.");
+  }
 }
 
 function speakIfNeeded(analysis) {
