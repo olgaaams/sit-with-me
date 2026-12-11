@@ -1,0 +1,396 @@
+import { analyzeScreen, setMockState } from "./model.js";
+
+const WATCH_INTERVAL_MS = 4000;
+const ANALYZE_INTERVAL_MS = 5000;
+const COMPARE_SIZE = 64;
+const UNCHANGED_DIFFERENCE_THRESHOLD = 12;
+const HISTORY_LIMIT = 5;
+
+const captureButton = document.getElementById("capture");
+const analyzeButton = document.getElementById("analyze");
+const watchButton = document.getElementById("watch");
+const muteButton = document.getElementById("mute");
+const testVoiceButton = document.getElementById("test-voice");
+const mockState = document.getElementById("mock-state");
+const errorEl = document.getElementById("error");
+const stateEl = document.getElementById("state");
+const resultEl = document.getElementById("result");
+const watchStatus = document.getElementById("watch-status");
+const screenshot = document.getElementById("screenshot");
+
+const history = [];
+let watching = false;
+let watchGeneration = 0;
+let watchTimer = null;
+let statusTimer = null;
+let analyzeTimer = null;
+let wakeWatch = null;
+let previousFrame = null;
+let lastChangeTime = 0;
+let latestDataUrl = null;
+let currentState = "";
+let lastMessage = "";
+let lastSpokenMessage = "";
+let muted = false;
+
+setMockState(mockState.value);
+mockState.addEventListener("change", () => {
+  setMockState(mockState.value);
+});
+
+captureButton.addEventListener("click", async () => {
+  clearStatus();
+  captureButton.disabled = true;
+
+  try {
+    const dataUrl = await captureScreen();
+    showScreenshot(dataUrl);
+  } catch (error) {
+    hideScreenshot();
+    showError(error instanceof Error ? error.message : "Could not capture the screen.");
+  } finally {
+    captureButton.disabled = false;
+  }
+});
+
+analyzeButton.addEventListener("click", async () => {
+  clearStatus();
+  analyzeButton.disabled = true;
+
+  try {
+    const dataUrl = await captureScreen();
+    showScreenshot(dataUrl);
+    const analysis = await analyzeScreen(dataUrl, history.slice(), secondsSinceChange());
+    applyAnalysis(analysis);
+  } catch (error) {
+    hideScreenshot();
+    showError(error instanceof Error ? error.message : "Could not analyze the screen.");
+  } finally {
+    analyzeButton.disabled = false;
+  }
+});
+
+watchButton.addEventListener("click", () => {
+  if (watching) {
+    stopWatching();
+    return;
+  }
+  beginWatching();
+});
+
+window.addEventListener("pagehide", stopWatching);
+
+testVoiceButton.addEventListener("click", () => {
+  speechSynthesis.speak(new SpeechSynthesisUtterance("Hello, I am here to help"));
+});
+
+muteButton.addEventListener("click", () => {
+  muted = !muted;
+  muteButton.setAttribute("aria-pressed", String(muted));
+  muteButton.textContent = muted ? "Unmute" : "Mute";
+  if (muted && "speechSynthesis" in window) {
+    speechSynthesis.cancel();
+  }
+});
+
+if ("speechSynthesis" in window) {
+  speechSynthesis.addEventListener("voiceschanged", () => {
+    speechSynthesis.getVoices();
+  });
+}
+
+function beginWatching() {
+  watchGeneration += 1;
+  const generation = watchGeneration;
+  watching = true;
+  watchButton.setAttribute("aria-pressed", "true");
+  watchLoop(generation);
+}
+
+async function watchLoop(generation) {
+  previousFrame = null;
+  lastChangeTime = 0;
+  latestDataUrl = null;
+  lastSpokenMessage = "";
+  startStatusTimer();
+  updateWatchStatus();
+
+  try {
+    while (watching && generation === watchGeneration) {
+      const started = Date.now();
+      try {
+        await watchTick();
+      } catch (error) {
+        if (watching && generation === watchGeneration) {
+          showError(error instanceof Error ? error.message : "Could not watch the screen.");
+        }
+      }
+      if (!watching || generation !== watchGeneration) {
+        break;
+      }
+      const remaining = WATCH_INTERVAL_MS - (Date.now() - started);
+      if (remaining > 0) {
+        await sleep(remaining);
+      }
+    }
+  } finally {
+    if (generation === watchGeneration) {
+      watching = false;
+      watchButton.setAttribute("aria-pressed", "false");
+      clearWatchTimers();
+    }
+  }
+}
+
+function stopWatching() {
+  watching = false;
+  watchGeneration += 1;
+  watchButton.setAttribute("aria-pressed", "false");
+  clearWatchTimers();
+}
+
+async function watchTick() {
+  const dataUrl = await captureScreen();
+  if (!watching) {
+    return;
+  }
+
+  latestDataUrl = dataUrl;
+  showScreenshot(dataUrl);
+  errorEl.hidden = true;
+  errorEl.textContent = "";
+
+  const frame = await grayscaleFrame(dataUrl);
+  if (!watching) {
+    return;
+  }
+
+  const changed = !previousFrame || differenceScore(previousFrame, frame) >= UNCHANGED_DIFFERENCE_THRESHOLD;
+  previousFrame = frame;
+  if (changed) {
+    lastChangeTime = Date.now();
+    lastSpokenMessage = "";
+    restartAnalyzeTimer();
+    await runAnalysis();
+  }
+
+  updateWatchStatus();
+}
+
+async function runAnalysis() {
+  if (!watching || !latestDataUrl || !lastChangeTime) {
+    return;
+  }
+
+  const changeTime = lastChangeTime;
+  const secondsUnchanged = secondsSinceChange();
+  const analysis = await analyzeScreen(latestDataUrl, history.slice(), secondsUnchanged);
+  if (!watching || lastChangeTime !== changeTime) {
+    return;
+  }
+  applyAnalysis(analysis);
+}
+
+function restartAnalyzeTimer() {
+  clearAnalyzeTimer();
+  analyzeTimer = setInterval(() => {
+    runAnalysis().catch((error) => {
+      if (watching) {
+        showError(error instanceof Error ? error.message : "Could not analyze the screen.");
+      }
+    });
+  }, ANALYZE_INTERVAL_MS);
+}
+
+function clearAnalyzeTimer() {
+  if (analyzeTimer !== null) {
+    clearInterval(analyzeTimer);
+    analyzeTimer = null;
+  }
+}
+
+function applyAnalysis(analysis) {
+  if (!isAnalysis(analysis)) {
+    throw new Error("The model did not return the expected result.");
+  }
+
+  history.push(analysis);
+  if (history.length > HISTORY_LIMIT) {
+    history.shift();
+  }
+
+  currentState = analysis.state;
+  lastMessage = analysis.message;
+  stateEl.textContent = analysis.state;
+  stateEl.hidden = false;
+  resultEl.textContent = JSON.stringify(analysis, null, 2);
+  resultEl.hidden = false;
+  speakIfNeeded(analysis);
+  if (watching || !watchStatus.hidden) {
+    updateWatchStatus();
+  }
+}
+
+function secondsSinceChange() {
+  if (!lastChangeTime) {
+    return 0;
+  }
+  return Math.floor((Date.now() - lastChangeTime) / 1000);
+}
+
+function updateWatchStatus() {
+  const stateText = currentState || "—";
+  const messageText = lastMessage || "—";
+  watchStatus.textContent = `${secondsSinceChange()}s since last change. State: ${stateText}. Last message: ${messageText}`;
+  watchStatus.hidden = false;
+}
+
+function startStatusTimer() {
+  clearStatusTimer();
+  statusTimer = setInterval(updateWatchStatus, 1000);
+}
+
+function clearStatusTimer() {
+  if (statusTimer !== null) {
+    clearInterval(statusTimer);
+    statusTimer = null;
+  }
+}
+
+function clearWatchTimers() {
+  clearStatusTimer();
+  clearAnalyzeTimer();
+  if (watchTimer !== null) {
+    clearTimeout(watchTimer);
+    watchTimer = null;
+  }
+  if (wakeWatch) {
+    const wake = wakeWatch;
+    wakeWatch = null;
+    wake();
+  }
+}
+
+async function grayscaleFrame(dataUrl) {
+  const image = await loadImage(dataUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = COMPARE_SIZE;
+  canvas.height = COMPARE_SIZE;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(image, 0, 0, COMPARE_SIZE, COMPARE_SIZE);
+  const { data } = context.getImageData(0, 0, COMPARE_SIZE, COMPARE_SIZE);
+  const gray = new Uint8Array(COMPARE_SIZE * COMPARE_SIZE);
+
+  for (let pixel = 0, index = 0; index < data.length; index += 4, pixel += 1) {
+    gray[pixel] = Math.round(data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114);
+  }
+
+  return gray;
+}
+
+function differenceScore(previous, next) {
+  let total = 0;
+  for (let index = 0; index < next.length; index += 1) {
+    total += Math.abs(previous[index] - next[index]);
+  }
+  return total / next.length;
+}
+
+function loadImage(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Could not read the screenshot."));
+    image.src = dataUrl;
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    watchTimer = setTimeout(() => {
+      watchTimer = null;
+      wakeWatch = null;
+      resolve();
+    }, ms);
+    wakeWatch = () => {
+      if (watchTimer !== null) {
+        clearTimeout(watchTimer);
+        watchTimer = null;
+      }
+      wakeWatch = null;
+      resolve();
+    };
+  });
+}
+
+async function captureScreen() {
+  const response = await chrome.runtime.sendMessage({ type: "capture-screen" });
+  if (!response?.ok || typeof response.dataUrl !== "string") {
+    throw new Error(response?.error || "Could not capture the screen.");
+  }
+  return response.dataUrl;
+}
+
+function isAnalysis(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    ["progressing", "stuck", "idle", "off_task"].includes(value.state) &&
+    typeof value.should_speak === "boolean" &&
+    typeof value.message === "string" &&
+    typeof value.note_for_parent === "string"
+  );
+}
+
+function showScreenshot(dataUrl) {
+  screenshot.src = dataUrl;
+  screenshot.hidden = false;
+}
+
+function hideScreenshot() {
+  screenshot.hidden = true;
+  screenshot.removeAttribute("src");
+}
+
+function clearStatus() {
+  errorEl.hidden = true;
+  errorEl.textContent = "";
+  stateEl.hidden = true;
+  stateEl.textContent = "";
+  resultEl.hidden = true;
+  resultEl.textContent = "";
+}
+
+function showError(message) {
+  errorEl.textContent = message;
+  errorEl.hidden = false;
+}
+
+function speakIfNeeded(analysis) {
+  if (muted || !analysis.should_speak || !analysis.message) {
+    return;
+  }
+  if (analysis.message === lastSpokenMessage) {
+    return;
+  }
+  if (!("speechSynthesis" in window) || speechSynthesis.speaking || speechSynthesis.pending) {
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(analysis.message);
+  utterance.rate = 0.9;
+  utterance.pitch = 1.2;
+  const voice = englishVoice();
+  if (voice) {
+    utterance.voice = voice;
+  }
+  lastSpokenMessage = analysis.message;
+  speechSynthesis.speak(utterance);
+}
+
+function englishVoice() {
+  if (!("speechSynthesis" in window)) {
+    return null;
+  }
+  return speechSynthesis.getVoices().find((voice) => voice.lang.toLowerCase().startsWith("en")) || null;
+}

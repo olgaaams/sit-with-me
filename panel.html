@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Sit-With-Me</title>
+    <style>
+      body {
+        font-family: sans-serif;
+        margin: 12px;
+        background: #fff;
+        color: #111;
+      }
+
+      button,
+      select {
+        font: inherit;
+      }
+
+      label,
+      button,
+      select {
+        display: block;
+        margin-top: 12px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      #error {
+        color: #a40000;
+      }
+
+      #state {
+        font-weight: bold;
+      }
+
+      #result {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      #watch-status {
+        font-size: 0.9rem;
+        margin-top: 12px;
+      }
+
+      #screenshot {
+        display: block;
+        max-width: 100%;
+        height: auto;
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <p>Sit-With-Me is here</p>
+    <button id="capture" type="button">Capture screen</button>
+    <label for="mock-state">Mock override</label>
+    <select id="mock-state">
+      <option value="" selected>Off</option>
+      <option value="progressing">progressing</option>
+      <option value="stuck">stuck</option>
+      <option value="idle">idle</option>
+      <option value="off_task">off_task</option>
+    </select>
+    <button id="analyze" type="button">Analyze</button>
+    <button id="watch" type="button" aria-pressed="false">Start / Stop watching</button>
+    <button id="mute" type="button" aria-pressed="false">Mute</button>
+    <button id="test-voice" type="button">Test voice</button>
+    <p id="watch-status" hidden></p>
+    <p id="error" hidden></p>
+    <p id="state" hidden></p>
+    <pre id="result" hidden></pre>
+    <img id="screenshot" alt="Screenshot of the active tab" hidden>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

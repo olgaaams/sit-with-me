@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Sit-With-Me",
+  "version": "1.0.0",
+  "description": "Sit with me on Reading Eggs.",
+  "permissions": ["activeTab", "sidePanel", "storage"],
+  "host_permissions": ["<all_urls>", "https://*.readingeggs.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Sit-With-Me"
+  },
+  "side_panel": {
+    "default_path": "panel.html"
+  }
+}
