@@ -40,6 +40,11 @@
         word-break: break-word;
       }
 
+      #watch-status {
+        font-size: 0.9rem;
+        margin-top: 12px;
+      }
+
       #screenshot {
         display: block;
         max-width: 100%;
@@ -59,6 +64,8 @@
       <option value="off_task">off_task</option>
     </select>
     <button id="analyze" type="button">Analyze</button>
+    <button id="watch" type="button" aria-pressed="false">Start / Stop watching</button>
+    <p id="watch-status" hidden></p>
     <p id="error" hidden></p>
     <p id="state" hidden></p>
     <pre id="result" hidden></pre>

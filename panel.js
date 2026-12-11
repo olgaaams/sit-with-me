@@ -1,14 +1,31 @@
 import { analyzeScreen, setMockState } from "./model.js";
 
+const WATCH_INTERVAL_MS = 4000;
+const COMPARE_SIZE = 64;
+const UNCHANGED_DIFFERENCE_THRESHOLD = 12;
+const UNCHANGED_ANALYZE_AFTER_SECONDS = 20;
+const HISTORY_LIMIT = 5;
+
 const captureButton = document.getElementById("capture");
 const analyzeButton = document.getElementById("analyze");
+const watchButton = document.getElementById("watch");
 const mockState = document.getElementById("mock-state");
 const errorEl = document.getElementById("error");
 const stateEl = document.getElementById("state");
 const resultEl = document.getElementById("result");
+const watchStatus = document.getElementById("watch-status");
 const screenshot = document.getElementById("screenshot");
 
 const history = [];
+let watching = false;
+let watchGeneration = 0;
+let wakeWatch = null;
+let previousFrame = null;
+let lastChangeAt = 0;
+let unchangedSeconds = 0;
+let analyzedThisStillPeriod = false;
+let currentState = "";
+let lastMessage = "";
 
 setMockState(mockState.value);
 mockState.addEventListener("change", () => {
@@ -38,18 +55,8 @@ analyzeButton.addEventListener("click", async () => {
     setMockState(mockState.value);
     const dataUrl = await captureScreen();
     showScreenshot(dataUrl);
-
-    const analysis = await analyzeScreen(dataUrl, history);
-    if (!isAnalysis(analysis)) {
-      throw new Error("The model did not return the expected result.");
-    }
-
-    history.push(analysis);
-    stateEl.textContent = analysis.state;
-    stateEl.hidden = false;
-    resultEl.textContent = JSON.stringify(analysis, null, 2);
-    resultEl.hidden = false;
-    speakIfNeeded(analysis);
+    const analysis = await analyzeScreen(dataUrl, history.slice());
+    applyAnalysis(analysis);
   } catch (error) {
     hideScreenshot();
     showError(error instanceof Error ? error.message : "Could not analyze the screen.");
@@ -57,6 +64,182 @@ analyzeButton.addEventListener("click", async () => {
     analyzeButton.disabled = false;
   }
 });
+
+watchButton.addEventListener("click", () => {
+  if (watching) {
+    stopWatching();
+    return;
+  }
+  beginWatching();
+});
+
+window.addEventListener("pagehide", stopWatching);
+
+function beginWatching() {
+  watchGeneration += 1;
+  const generation = watchGeneration;
+  watching = true;
+  watchButton.setAttribute("aria-pressed", "true");
+  watchLoop(generation);
+}
+
+async function watchLoop(generation) {
+  previousFrame = null;
+  lastChangeAt = Date.now();
+  unchangedSeconds = 0;
+  analyzedThisStillPeriod = false;
+  updateWatchStatus();
+
+  try {
+    while (watching && generation === watchGeneration) {
+      const started = Date.now();
+      try {
+        await watchTick();
+      } catch (error) {
+        if (watching && generation === watchGeneration) {
+          showError(error instanceof Error ? error.message : "Could not watch the screen.");
+        }
+      }
+      if (!watching || generation !== watchGeneration) {
+        break;
+      }
+      const remaining = WATCH_INTERVAL_MS - (Date.now() - started);
+      if (remaining > 0) {
+        await sleep(remaining);
+      }
+    }
+  } finally {
+    if (generation === watchGeneration) {
+      watching = false;
+      watchButton.setAttribute("aria-pressed", "false");
+    }
+  }
+}
+
+function stopWatching() {
+  watching = false;
+  watchGeneration += 1;
+  watchButton.setAttribute("aria-pressed", "false");
+  if (wakeWatch) {
+    wakeWatch();
+  }
+}
+
+async function watchTick() {
+  setMockState(mockState.value);
+  const dataUrl = await captureScreen();
+  if (!watching) {
+    return;
+  }
+
+  showScreenshot(dataUrl);
+  errorEl.hidden = true;
+  errorEl.textContent = "";
+
+  const frame = await grayscaleFrame(dataUrl);
+  if (!watching) {
+    return;
+  }
+
+  const changed = !previousFrame || differenceScore(previousFrame, frame) >= UNCHANGED_DIFFERENCE_THRESHOLD;
+  previousFrame = frame;
+  if (changed) {
+    lastChangeAt = Date.now();
+    analyzedThisStillPeriod = false;
+  }
+  unchangedSeconds = Math.floor((Date.now() - lastChangeAt) / 1000);
+
+  const stillLongEnough = unchangedSeconds >= UNCHANGED_ANALYZE_AFTER_SECONDS && !analyzedThisStillPeriod;
+  if (changed || stillLongEnough) {
+    const analysis = await analyzeScreen(dataUrl, history.slice());
+    if (!watching) {
+      return;
+    }
+    applyAnalysis(analysis);
+    if (stillLongEnough) {
+      analyzedThisStillPeriod = true;
+    }
+  }
+
+  updateWatchStatus();
+}
+
+function applyAnalysis(analysis) {
+  if (!isAnalysis(analysis)) {
+    throw new Error("The model did not return the expected result.");
+  }
+
+  history.push(analysis);
+  if (history.length > HISTORY_LIMIT) {
+    history.shift();
+  }
+
+  currentState = analysis.state;
+  lastMessage = analysis.message;
+  stateEl.textContent = analysis.state;
+  stateEl.hidden = false;
+  resultEl.textContent = JSON.stringify(analysis, null, 2);
+  resultEl.hidden = false;
+  speakIfNeeded(analysis);
+  if (watching || !watchStatus.hidden) {
+    updateWatchStatus();
+  }
+}
+
+function updateWatchStatus() {
+  const stateText = currentState || "—";
+  const messageText = lastMessage || "—";
+  watchStatus.textContent = `${unchangedSeconds}s since last change. State: ${stateText}. Last message: ${messageText}`;
+  watchStatus.hidden = false;
+}
+
+async function grayscaleFrame(dataUrl) {
+  const image = await loadImage(dataUrl);
+  const canvas = document.createElement("canvas");
+  canvas.width = COMPARE_SIZE;
+  canvas.height = COMPARE_SIZE;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  context.drawImage(image, 0, 0, COMPARE_SIZE, COMPARE_SIZE);
+  const { data } = context.getImageData(0, 0, COMPARE_SIZE, COMPARE_SIZE);
+  const gray = new Uint8Array(COMPARE_SIZE * COMPARE_SIZE);
+
+  for (let pixel = 0, index = 0; index < data.length; index += 4, pixel += 1) {
+    gray[pixel] = Math.round(data[index] * 0.299 + data[index + 1] * 0.587 + data[index + 2] * 0.114);
+  }
+
+  return gray;
+}
+
+function differenceScore(previous, next) {
+  let total = 0;
+  for (let index = 0; index < next.length; index += 1) {
+    total += Math.abs(previous[index] - next[index]);
+  }
+  return total / next.length;
+}
+
+function loadImage(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Could not read the screenshot."));
+    image.src = dataUrl;
+  });
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      wakeWatch = null;
+      resolve();
+    }, ms);
+    wakeWatch = () => {
+      clearTimeout(timer);
+      wakeWatch = null;
+      resolve();
+    };
+  });
+}
 
 async function captureScreen() {
   const response = await chrome.runtime.sendMessage({ type: "capture-screen" });
