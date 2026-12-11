@@ -7,14 +7,37 @@
       body {
         font-family: sans-serif;
         margin: 12px;
+        background: #fff;
+        color: #111;
       }
 
-      button {
+      button,
+      select {
         font: inherit;
+      }
+
+      label,
+      button,
+      select {
+        display: block;
+        margin-top: 12px;
+      }
+
+      [hidden] {
+        display: none !important;
       }
 
       #error {
         color: #a40000;
+      }
+
+      #state {
+        font-weight: bold;
+      }
+
+      #result {
+        white-space: pre-wrap;
+        word-break: break-word;
       }
 
       #screenshot {
@@ -28,8 +51,18 @@
   <body>
     <p>Sit-With-Me is here</p>
     <button id="capture" type="button">Capture screen</button>
+    <label for="mock-state">Mock state</label>
+    <select id="mock-state">
+      <option value="progressing">progressing</option>
+      <option value="stuck">stuck</option>
+      <option value="idle">idle</option>
+      <option value="off_task">off_task</option>
+    </select>
+    <button id="analyze" type="button">Analyze</button>
     <p id="error" hidden></p>
+    <p id="state" hidden></p>
+    <pre id="result" hidden></pre>
     <img id="screenshot" alt="Screenshot of the active tab" hidden>
-    <script src="panel.js"></script>
+    <script type="module" src="panel.js"></script>
   </body>
 </html>
