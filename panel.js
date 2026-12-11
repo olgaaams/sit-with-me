@@ -49,6 +49,7 @@ analyzeButton.addEventListener("click", async () => {
     stateEl.hidden = false;
     resultEl.textContent = JSON.stringify(analysis, null, 2);
     resultEl.hidden = false;
+    speakIfNeeded(analysis);
   } catch (error) {
     hideScreenshot();
     showError(error instanceof Error ? error.message : "Could not analyze the screen.");
@@ -98,4 +99,18 @@ function clearStatus() {
 function showError(message) {
   errorEl.textContent = message;
   errorEl.hidden = false;
+}
+
+function speakIfNeeded(analysis) {
+  if (!analysis.should_speak || !analysis.message) {
+    return;
+  }
+  if (!("speechSynthesis" in window) || speechSynthesis.speaking || speechSynthesis.pending) {
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(analysis.message);
+  utterance.rate = 0.85;
+  utterance.pitch = 1.3;
+  speechSynthesis.speak(utterance);
 }
