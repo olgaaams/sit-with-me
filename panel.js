@@ -1,4 +1,4 @@
-import { analyzeScreen, setMockState } from "./model.js";
+import { analyzeScreen, setGeminiApiKey, setMockState } from "./model.js";
 
 const WATCH_INTERVAL_MS = 4000;
 const ANALYZE_INTERVAL_MS = 5000;
@@ -6,6 +6,9 @@ const COMPARE_SIZE = 64;
 const UNCHANGED_DIFFERENCE_THRESHOLD = 12;
 const HISTORY_LIMIT = 5;
 
+const geminiKeyInput = document.getElementById("gemini-key");
+const saveKeyButton = document.getElementById("save-key");
+const keyStatus = document.getElementById("key-status");
 const captureButton = document.getElementById("capture");
 const analyzeButton = document.getElementById("analyze");
 const watchButton = document.getElementById("watch");
@@ -40,6 +43,33 @@ let listening = false;
 let releasedEarly = false;
 let heardText = "";
 let talkSession = 0;
+
+if (globalThis.chrome?.storage?.local) {
+  chrome.storage.local.get("geminiApiKey", (stored) => {
+    const key = typeof stored?.geminiApiKey === "string" ? stored.geminiApiKey : "";
+    setGeminiApiKey(key);
+    if (key) {
+      geminiKeyInput.value = key;
+      showKeyStatus("Gemini key saved on this browser.");
+    }
+  });
+}
+
+saveKeyButton.addEventListener("click", () => {
+  const key = geminiKeyInput.value.trim();
+  if (!globalThis.chrome?.storage?.local) {
+    showError("Chrome storage is not available.");
+    return;
+  }
+  chrome.storage.local.set({ geminiApiKey: key }, () => {
+    if (chrome.runtime.lastError) {
+      showError(chrome.runtime.lastError.message);
+      return;
+    }
+    setGeminiApiKey(key);
+    showKeyStatus(key ? "Gemini key saved on this browser." : "Gemini key cleared.");
+  });
+});
 
 setMockState(mockState.value);
 mockState.addEventListener("change", () => {
@@ -397,6 +427,11 @@ function clearStatus() {
   stateEl.textContent = "";
   resultEl.hidden = true;
   resultEl.textContent = "";
+}
+
+function showKeyStatus(message) {
+  keyStatus.textContent = message;
+  keyStatus.hidden = false;
 }
 
 function showError(message) {

@@ -1,4 +1,32 @@
-const USE_MOCK = true;
+const USE_MOCK = false;
+const GEMINI_MODEL = "gemini-3.8-flash";
+const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    state: {
+      type: "string",
+      enum: ["progressing", "stuck", "idle", "off_task"],
+      description: "What the child is doing on the Reading Eggs screen.",
+    },
+    should_speak: {
+      type: "boolean",
+      description: "True only when a short spoken hint will help.",
+    },
+    message: {
+      type: "string",
+      description: "One short sentence for the child. Empty when should_speak is false.",
+    },
+    note_for_parent: {
+      type: "string",
+      description: "One short note for the parent. This is not spoken.",
+    },
+  },
+  required: ["state", "should_speak", "message", "note_for_parent"],
+};
+
+let geminiApiKey = "";
 
 const LEVEL_1_AFTER_SECONDS = 25;
 const LEVEL_2_AFTER_SECONDS = 50;
@@ -41,6 +69,10 @@ const LEVEL_2_STUCK = {
 
 let mockOverride = null;
 
+export function setGeminiApiKey(key) {
+  geminiApiKey = typeof key === "string" ? key.trim() : "";
+}
+
 export function setMockState(state) {
   if (state === null || state === "" || state === "off") {
     mockOverride = null;
@@ -54,9 +86,10 @@ export function setMockState(state) {
 
 export function analyzeScreen(screenshotDataUrl, history, secondsUnchanged = 0, fields = {}) {
   const question = typeof fields.question === "string" ? fields.question.trim() : "";
-  const result = USE_MOCK
-    ? mockResult(secondsUnchanged, question)
-    : callRealModel(screenshotDataUrl, history, secondsUnchanged, question);
+  const result =
+    USE_MOCK || mockOverride
+      ? mockResult(secondsUnchanged, question)
+      : callRealModel(screenshotDataUrl, history, secondsUnchanged, question);
 
   return Promise.resolve(result).then((value) => {
     console.log("secondsUnchanged", secondsUnchanged);
@@ -87,6 +120,101 @@ function mockResult(secondsUnchanged, question) {
   return { ...MOCK_RESULTS.progressing };
 }
 
-function callRealModel(screenshotDataUrl, history, secondsUnchanged, question) {
-  // Gemini call will go here.
+async function callRealModel(screenshotDataUrl, history, secondsUnchanged, question) {
+  if (!geminiApiKey) {
+    throw new Error("Save your Gemini API key in the side panel.");
+  }
+
+  const response = await fetch(GEMINI_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": geminiApiKey,
+    },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: promptText(history, secondsUnchanged, question) },
+            screenshotPart(screenshotDataUrl),
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.4,
+        maxOutputTokens: 2048,
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA,
+      },
+    }),
+  });
+
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(body?.error?.message || `Gemini request failed (${response.status}).`);
+  }
+
+  const text = (body?.candidates?.[0]?.content?.parts || [])
+    .map((part) => (typeof part.text === "string" ? part.text : ""))
+    .join("")
+    .trim();
+  if (!text) {
+    const reason = body?.promptFeedback?.blockReason || body?.candidates?.[0]?.finishReason;
+    throw new Error(reason ? `Gemini returned no answer (${reason}).` : "Gemini returned no answer.");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""));
+  } catch {
+    throw new Error("Gemini did not return JSON.");
+  }
+
+  const state = MOCK_STATES.includes(parsed?.state) ? parsed.state : "progressing";
+  const message = typeof parsed?.message === "string" ? parsed.message.trim() : "";
+  const note = typeof parsed?.note_for_parent === "string" ? parsed.note_for_parent.trim() : "";
+  return {
+    state,
+    should_speak: Boolean(parsed?.should_speak) && message.length > 0,
+    message,
+    note_for_parent: note,
+  };
+}
+
+function promptText(history, secondsUnchanged, question) {
+  const recent = (Array.isArray(history) ? history : []).slice(-5).map((item) => ({
+    state: item?.state,
+    message: item?.message,
+    note_for_parent: item?.note_for_parent,
+  }));
+  const lines = [
+    "You sit beside a young child using Reading Eggs.",
+    "Look at the screenshot and decide if the child is progressing, stuck, idle, or off task.",
+    `The screen has looked the same for ${secondsUnchanged} seconds.`,
+    "Speak only a short, kind hint. Do not give the full answer.",
+    "Leave message empty and set should_speak to false when the child is progressing.",
+    "If a recent message already said the same hint, say something new or stay quiet.",
+  ];
+  if (question) {
+    lines.push(`The child just asked: ${question}`);
+    lines.push("Answer that question about this screen in one short spoken sentence and set should_speak to true.");
+  }
+  if (recent.length > 0) {
+    lines.push(`Recent results: ${JSON.stringify(recent)}`);
+  }
+  return lines.join("\n");
+}
+
+function screenshotPart(screenshotDataUrl) {
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(screenshotDataUrl || "");
+  if (!match) {
+    throw new Error("The screenshot was not an image.");
+  }
+  return {
+    inline_data: {
+      mime_type: match[1],
+      data: match[2],
+    },
+  };
 }

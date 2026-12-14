@@ -12,15 +12,22 @@
       }
 
       button,
-      select {
+      select,
+      input {
         font: inherit;
       }
 
       label,
       button,
-      select {
+      select,
+      input {
         display: block;
         margin-top: 12px;
+      }
+
+      input {
+        width: 100%;
+        box-sizing: border-box;
       }
 
       [hidden] {
@@ -56,6 +63,10 @@
   </head>
   <body>
     <p>Sit-With-Me is here</p>
+    <label for="gemini-key">Gemini API key</label>
+    <input id="gemini-key" type="password" autocomplete="off" spellcheck="false">
+    <button id="save-key" type="button">Save key</button>
+    <p id="key-status" hidden></p>
     <button id="capture" type="button">Capture screen</button>
     <label for="mock-state">Mock override</label>
     <select id="mock-state">
