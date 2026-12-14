@@ -1,4 +1,4 @@
-const USE_MOCK = false;
+const USE_MOCK = true;
 const GEMINI_MODEL = "gemini-3.8-flash";
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
@@ -69,8 +69,49 @@ const LEVEL_2_STUCK = {
 
 let mockOverride = null;
 
+const KEY_QUOTES = [
+  ['"', '"'],
+  ["'", "'"],
+  ["“", "”"],
+  ["‘", "’"],
+  ["«", "»"],
+];
+
+export function normalizeGeminiKey(value) {
+  let key = typeof value === "string" ? value : "";
+  key = key.replace(/^\uFEFF/, "").replace(/[\u200B\u200C\u200D\u2060]/g, "");
+  key = key.trim();
+  let peeled = true;
+  while (peeled) {
+    peeled = false;
+    for (const [open, close] of KEY_QUOTES) {
+      if (key.length >= open.length + close.length && key.startsWith(open) && key.endsWith(close)) {
+        key = key.slice(open.length, key.length - close.length).trim();
+        peeled = true;
+      }
+    }
+  }
+  key = key.replace(/\s+/g, "");
+  key = key.replace(/^(?:bearer|gemini_api_key|google_api_key)/i, "");
+  if (key.startsWith("=")) {
+    key = key.slice(1);
+  }
+  return key;
+}
+
+export function describeGeminiKey(value) {
+  const key = normalizeGeminiKey(value);
+  if (!key) {
+    return "No Gemini key is saved.";
+  }
+  if (key.length <= 4) {
+    return `Gemini key length ${key.length}.`;
+  }
+  return `Gemini key length ${key.length}, starts with ${key.slice(0, 4)}.`;
+}
+
 export function setGeminiApiKey(key) {
-  geminiApiKey = typeof key === "string" ? key.trim() : "";
+  geminiApiKey = normalizeGeminiKey(key);
 }
 
 export function setMockState(state) {
@@ -152,7 +193,8 @@ async function callRealModel(screenshotDataUrl, history, secondsUnchanged, quest
 
   const body = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(body?.error?.message || `Gemini request failed (${response.status}).`);
+    const message = body?.error?.message || `Gemini request failed (${response.status}).`;
+    throw new Error(`${message} ${describeGeminiKey(geminiApiKey)}`);
   }
 
   const text = (body?.candidates?.[0]?.content?.parts || [])

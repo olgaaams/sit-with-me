@@ -1,4 +1,4 @@
-import { analyzeScreen, setGeminiApiKey, setMockState } from "./model.js";
+import { analyzeScreen, describeGeminiKey, normalizeGeminiKey, setGeminiApiKey, setMockState } from "./model.js";
 
 const WATCH_INTERVAL_MS = 4000;
 const ANALYZE_INTERVAL_MS = 5000;
@@ -8,6 +8,7 @@ const HISTORY_LIMIT = 5;
 
 const geminiKeyInput = document.getElementById("gemini-key");
 const saveKeyButton = document.getElementById("save-key");
+const testGeminiButton = document.getElementById("test-gemini");
 const keyStatus = document.getElementById("key-status");
 const captureButton = document.getElementById("capture");
 const analyzeButton = document.getElementById("analyze");
@@ -46,17 +47,17 @@ let talkSession = 0;
 
 if (globalThis.chrome?.storage?.local) {
   chrome.storage.local.get("geminiApiKey", (stored) => {
-    const key = typeof stored?.geminiApiKey === "string" ? stored.geminiApiKey : "";
+    const key = normalizeGeminiKey(stored?.geminiApiKey);
     setGeminiApiKey(key);
     if (key) {
       geminiKeyInput.value = key;
-      showKeyStatus("Gemini key saved on this browser.");
+      showKeyStatus(describeGeminiKey(key));
     }
   });
 }
 
 saveKeyButton.addEventListener("click", () => {
-  const key = geminiKeyInput.value.trim();
+  const key = normalizeGeminiKey(geminiKeyInput.value);
   if (!globalThis.chrome?.storage?.local) {
     showError("Chrome storage is not available.");
     return;
@@ -66,9 +67,29 @@ saveKeyButton.addEventListener("click", () => {
       showError(chrome.runtime.lastError.message);
       return;
     }
+    geminiKeyInput.value = key;
     setGeminiApiKey(key);
-    showKeyStatus(key ? "Gemini key saved on this browser." : "Gemini key cleared.");
+    showKeyStatus(key ? describeGeminiKey(key) : "Gemini key cleared.");
   });
+});
+
+testGeminiButton.addEventListener("click", async () => {
+  clearStatus();
+  testGeminiButton.disabled = true;
+  try {
+    const key = await readSavedGeminiKey();
+    if (!key) {
+      showError("Save your Gemini API key in the side panel.");
+      return;
+    }
+    const reply = await requestGeminiText(key);
+    resultEl.textContent = reply;
+    resultEl.hidden = false;
+  } catch (error) {
+    showError(error instanceof Error ? error.message : "Gemini test failed.");
+  } finally {
+    testGeminiButton.disabled = false;
+  }
 });
 
 setMockState(mockState.value);
@@ -432,6 +453,60 @@ function clearStatus() {
 function showKeyStatus(message) {
   keyStatus.textContent = message;
   keyStatus.hidden = false;
+}
+
+
+function readSavedGeminiKey() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.chrome?.storage?.local) {
+      reject(new Error("Chrome storage is not available."));
+      return;
+    }
+    chrome.storage.local.get("geminiApiKey", (stored) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      const key = normalizeGeminiKey(stored?.geminiApiKey);
+      if (typeof stored?.geminiApiKey === "string" && stored.geminiApiKey !== key) {
+        chrome.storage.local.set({ geminiApiKey: key });
+      }
+      resolve(key);
+    });
+  });
+}
+
+async function requestGeminiText(key) {
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-goog-api-key": key,
+      "Api-Revision": "2026-05-20",
+    },
+    body: JSON.stringify({
+      model: "gemini-4-hydrogen",
+      input: "Reply with exactly this sentence: Sit-With-Me can hear Gemini.",
+    }),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(geminiErrorMessage(body, response.status, key));
+  }
+  const reply = typeof body?.output_text === "string" ? body.output_text.trim() : "";
+  if (!reply) {
+    throw new Error("Gemini returned no text.");
+  }
+  return reply;
+}
+
+function geminiErrorMessage(body, status, key) {
+  const message =
+    (body && body.error && body.error.message) ||
+    (Array.isArray(body) && body[0] && body[0].error && body[0].error.message) ||
+    `Gemini request failed (${status}).`;
+  const safe = key ? message.split(key).join("the saved key") : message;
+  return key ? `${safe} ${describeGeminiKey(key)}` : safe;
 }
 
 function showError(message) {
