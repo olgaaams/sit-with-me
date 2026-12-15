@@ -3,8 +3,15 @@
   "name": "Sit-With-Me",
   "version": "1.0.0",
   "description": "Sit with me on Reading Eggs.",
-  "permissions": ["activeTab", "sidePanel", "storage"],
-  "host_permissions": ["<all_urls>", "https://*.readingeggs.com/*"],
+  "permissions": [
+    "activeTab",
+    "sidePanel",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>",
+    "https://*.readingeggs.com/*"
+  ],
   "background": {
     "service_worker": "background.js"
   },
@@ -13,5 +20,17 @@
   },
   "side_panel": {
     "default_path": "panel.html"
-  }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ]
 }

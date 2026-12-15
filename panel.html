@@ -3,92 +3,195 @@
   <head>
     <meta charset="utf-8">
     <title>Sit-With-Me</title>
-    <style>
-      body {
-        font-family: sans-serif;
-        margin: 12px;
-        background: #fff;
-        color: #111;
-      }
-
-      button,
-      select,
-      input {
-        font: inherit;
-      }
-
-      label,
-      button,
-      select,
-      input {
-        display: block;
-        margin-top: 12px;
-      }
-
-      input {
-        width: 100%;
-        box-sizing: border-box;
-      }
-
-      [hidden] {
-        display: none !important;
-      }
-
-      #error {
-        color: #a40000;
-      }
-
-      #state {
-        font-weight: bold;
-      }
-
-      #result {
-        white-space: pre-wrap;
-        word-break: break-word;
-      }
-
-      #watch-status,
-      #transcript {
-        font-size: 0.9rem;
-        margin-top: 12px;
-      }
-
-      #screenshot {
-        display: block;
-        max-width: 100%;
-        height: auto;
-        margin-top: 12px;
-      }
-    </style>
+    <link rel="stylesheet" href="panel.css">
   </head>
   <body>
-    <p>Sit-With-Me is here</p>
-    <label for="gemini-key">Gemini API key</label>
-    <input id="gemini-key" type="password" autocomplete="off" spellcheck="false">
-    <button id="save-key" type="button">Save key</button>
-    <button id="test-gemini" type="button">Test Gemini</button>
-    <p id="key-status" hidden></p>
-    <button id="capture" type="button">Capture screen</button>
-    <label for="mock-state">Mock override</label>
-    <select id="mock-state">
-      <option value="" selected>Off</option>
-      <option value="progressing">progressing</option>
-      <option value="stuck">stuck</option>
-      <option value="idle">idle</option>
-      <option value="off_task">off_task</option>
-    </select>
-    <button id="analyze" type="button">Analyze</button>
-    <button id="watch" type="button" aria-pressed="false">Start / Stop watching</button>
-    <button id="mute" type="button" aria-pressed="false">Mute</button>
-    <button id="test-voice" type="button">Test voice</button>
-    <button id="allow-mic" type="button">Allow microphone</button>
-    <button id="talk" type="button" aria-pressed="false">Talk to me</button>
-    <p id="transcript" hidden></p>
-    <p id="watch-status" hidden></p>
-    <p id="error" hidden></p>
-    <p id="state" hidden></p>
-    <pre id="result" hidden></pre>
-    <img id="screenshot" alt="Screenshot of the active tab" hidden>
-    <script type="module" src="panel.js"></script>
+    <div class="tablist" role="tablist" aria-label="Sit-With-Me">
+      <button id="tab-child" type="button" role="tab" aria-selected="true" aria-controls="panel-child" tabindex="0" data-i18n="tabChild">Me and my helper</button>
+      <button id="tab-test" type="button" role="tab" aria-selected="false" aria-controls="panel-test" tabindex="-1">Test tools</button>
+    </div>
+
+    <div id="panel-child" role="tabpanel" aria-labelledby="tab-child">
+      <div class="companion-wrap">
+        <svg id="companion" class="companion is-resting" viewBox="0 0 220 240" aria-hidden="true">
+          <path d="M108 78 C108 46 74 38 66 58 C88 62 102 74 108 78Z" fill="#14A3A0"></path>
+          <path d="M112 76 C114 44 150 34 160 56 C134 60 118 72 112 76Z" fill="#FFC83D"></path>
+          <path d="M110 90 C58 90 36 126 42 166 C48 210 72 224 110 224 C148 224 176 210 182 166 C188 126 162 90 110 90Z" fill="#14A3A0" stroke="#2E2455" stroke-width="4"></path>
+          <ellipse cx="110" cy="186" rx="40" ry="26" fill="#FFC83D"></ellipse>
+          <ellipse cx="70" cy="154" rx="11" ry="7" fill="#FF6B7A"></ellipse>
+          <ellipse cx="150" cy="154" rx="11" ry="7" fill="#FF6B7A"></ellipse>
+          <g class="eyes">
+            <ellipse cx="84" cy="132" rx="16" ry="18" fill="#fff"></ellipse>
+            <ellipse cx="136" cy="132" rx="16" ry="18" fill="#fff"></ellipse>
+            <g class="pupils">
+              <ellipse cx="88" cy="136" rx="7" ry="8" fill="#2E2455"></ellipse>
+              <ellipse cx="140" cy="136" rx="7" ry="8" fill="#2E2455"></ellipse>
+              <circle cx="91" cy="133" r="2.5" fill="#fff"></circle>
+              <circle cx="143" cy="133" r="2.5" fill="#fff"></circle>
+            </g>
+            <ellipse class="lid" cx="84" cy="120" rx="17" ry="9" fill="#14A3A0"></ellipse>
+            <ellipse class="lid" cx="136" cy="120" rx="17" ry="9" fill="#14A3A0"></ellipse>
+          </g>
+          <path class="mouth" d="M90 162 Q110 176 130 162" fill="none" stroke="#2E2455" stroke-width="4" stroke-linecap="round"></path>
+          <g class="waves">
+            <path d="M186 124 Q200 136 186 148" fill="none" stroke="#FF6B7A" stroke-width="4" stroke-linecap="round"></path>
+            <path d="M196 112 Q216 136 196 160" fill="none" stroke="#FF6B7A" stroke-width="4" stroke-linecap="round"></path>
+          </g>
+          <g class="wait-mark">
+            <rect x="168" y="104" width="8" height="24" rx="3" fill="#FFC83D" stroke="#2E2455" stroke-width="2"></rect>
+            <rect x="182" y="104" width="8" height="24" rx="3" fill="#FFC83D" stroke="#2E2455" stroke-width="2"></rect>
+          </g>
+        </svg>
+      </div>
+      <p id="child-status" class="child-status" aria-live="polite">I'm here with you</p>
+      <div class="bubble">
+        <p id="child-bubble" aria-live="polite">I'll say something if you get stuck.</p>
+      </div>
+      <div class="sit-row">
+        <button id="watch" class="sit-button" type="button" aria-pressed="false">
+          <span class="button-label">Sit with me</span>
+        </button>
+        <button id="say-first" class="say-icon" type="button" aria-label="Say what is written on this button" data-i18n-aria="sayLabel">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"></path>
+            <path d="M16 8.5c1.4 1.2 2.1 2.4 2.1 3.5s-.7 2.3-2.1 3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+            <path d="M18.5 6c2.2 2 3.3 4 3.3 6s-1.1 4-3.3 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+          </svg>
+        </button>
+      </div>
+      <button id="talk" class="ask-button" type="button" aria-pressed="false">Ask me</button>
+      <button id="mute" class="mute-button" type="button" aria-pressed="false">
+        <svg class="speaker-on" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"></path>
+          <path d="M16 9c1.2 1 1.8 2 1.8 3s-.6 2-1.8 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+        </svg>
+        <svg class="speaker-off" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"></path>
+          <path d="M17 10l4 4M21 10l-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+        </svg>
+        <span class="button-label">Mute</span>
+      </button>
+      <p id="child-note" class="child-note" aria-live="polite" hidden></p>
+      <div id="mic-help" hidden>
+        <button id="allow-mic-child" type="button" data-i18n="allowMic">Allow microphone</button>
+      </div>
+    </div>
+
+    <div id="panel-test" role="tabpanel" aria-labelledby="tab-test" hidden>
+      <section class="tool-section">
+        <h2>Language</h2>
+        <label for="language">Assistant language: voice, microphone, replies and child screen</label>
+        <select id="language"></select>
+      </section>
+
+      <section class="tool-section">
+        <h2>Live</h2>
+        <dl class="readout">
+          <div><dt>Watching</dt><dd id="r-watching">no</dd></div>
+          <div><dt>Model says</dt><dd id="r-state">—</dd></div>
+          <div><dt>Local guess</dt><dd id="r-guess">—</dd></div>
+          <div><dt>Lesson audio</dt><dd id="r-audio">Quiet</dd></div>
+          <div class="wide"><dt>Task on screen</dt><dd id="r-task">—</dd></div>
+          <div><dt>Screen still for</dt><dd id="r-still">—</dd></div>
+          <div><dt>Last tap</dt><dd id="r-tap">none yet</dd></div>
+          <div><dt>Next check in</dt><dd id="r-next">—</dd></div>
+          <div><dt>Calls last minute</dt><dd id="r-calls">0</dd></div>
+          <div class="wide"><dt>Last call</dt><dd id="r-reason">—</dd></div>
+          <div><dt>Reply time</dt><dd id="r-latency">—</dd></div>
+          <div><dt>Model call</dt><dd id="r-pending">idle</dd></div>
+          <div><dt>Assistant</dt><dd id="r-phase">idle</dd></div>
+        </dl>
+        <p class="meter-label">Screen change <span id="r-diff">—</span></p>
+        <div class="meter" aria-hidden="true">
+          <div id="diff-bar"></div>
+          <div id="diff-line"></div>
+        </div>
+        <p class="tool-help">The line is the sensitivity. When the bar passes it, the screen counts as changed and a call follows once it settles.</p>
+      </section>
+
+      <section class="tool-section">
+        <h2>Actions</h2>
+        <div class="tool-grid">
+          <button id="analyze" type="button">Analyze now</button>
+          <button id="capture" type="button">Capture only</button>
+          <button id="test-voice" type="button">Test browser voice</button>
+          <button id="test-gemini-voice" type="button">Test Gemini voice</button>
+          <button id="test-gemini" type="button">Test Gemini</button>
+          <button id="allow-mic" type="button">Allow microphone</button>
+          <button id="toggle-watch" type="button">Pause watching</button>
+        </div>
+      </section>
+
+      <section id="result-card" class="tool-section" hidden>
+        <h2>Last answer</h2>
+        <p><span id="res-state" class="pill"></span> <span id="res-spoken" class="pill-soft"></span></p>
+        <p class="res-line"><b>Task:</b> <span id="res-task"></span></p>
+        <p class="res-line"><b>Said:</b> <span id="res-message"></span></p>
+        <p class="res-line"><b>Parent note:</b> <span id="res-note"></span></p>
+        <details>
+          <summary>Raw reply</summary>
+          <pre id="result"></pre>
+        </details>
+      </section>
+
+      <section class="tool-section">
+        <div class="section-head">
+          <h2>Timeline</h2>
+          <button id="clear-log" type="button" class="small-button">Clear</button>
+        </div>
+        <p id="error" hidden></p>
+        <p id="transcript" hidden></p>
+        <div id="event-log" role="log" aria-label="Recent events"></div>
+      </section>
+
+      <details class="tool-section" open>
+        <summary>Screen</summary>
+        <img id="screenshot" alt="Latest screenshot of the active tab" hidden>
+      </details>
+
+      <details class="tool-section">
+        <summary>Tuning</summary>
+        <label for="mock-state">Mock override (Off uses Gemini)</label>
+        <select id="mock-state">
+          <option value="" selected>Off</option>
+          <option value="progressing">progressing</option>
+          <option value="thinking">thinking</option>
+          <option value="stuck">stuck</option>
+          <option value="idle">idle</option>
+          <option value="off_task">off_task</option>
+        </select>
+        <label class="check-row"><input id="set-gemini-voice" type="checkbox"> Use Gemini voice (off = browser voice)</label>
+        <label for="set-share">Sensitivity: % of screen that must change</label>
+        <input id="set-share" type="number" min="1" max="60" step="1">
+        <label for="set-settle">Wait for screen to settle (seconds)</label>
+        <input id="set-settle" type="number" min="0.5" max="10" step="0.5">
+        <label for="set-first">First "still" check after (seconds)</label>
+        <input id="set-first" type="number" min="5" max="300" step="5">
+        <label for="set-second">Second "still" check after (seconds)</label>
+        <input id="set-second" type="number" min="10" max="600" step="5">
+        <label for="set-taps">Taps in 8 seconds that mean struggling</label>
+        <input id="set-taps" type="number" min="2" max="20" step="1">
+        <button id="reset-settings" type="button" class="small-button">Reset to defaults</button>
+      </details>
+
+      <details class="tool-section">
+        <summary>Gemini key</summary>
+        <label for="gemini-key">API key</label>
+        <input id="gemini-key" type="password" autocomplete="off" spellcheck="false">
+        <button id="save-key" type="button">Save key</button>
+        <p id="key-status" hidden></p>
+      </details>
+
+      <details class="tool-section">
+        <summary>Session summary</summary>
+        <div class="tool-grid">
+          <button id="end-session" type="button">Show summary</button>
+          <button id="clear-session" type="button">Clear data</button>
+        </div>
+        <div id="session-summary-body"></div>
+      </details>
+    </div>
+
+    <script type="module" src="src/main.js"></script>
   </body>
 </html>
